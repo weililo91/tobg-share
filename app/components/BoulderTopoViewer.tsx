@@ -187,7 +187,7 @@ function FacePhoto({
         <img
           src={face.photoUrl}
           alt={face.label || '石頭照片'}
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'fill' }}
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
         />
       )}
       <svg
