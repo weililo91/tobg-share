@@ -44,3 +44,7 @@ button {
   font: inherit;
   color: inherit;
 }
+
+.tobg-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

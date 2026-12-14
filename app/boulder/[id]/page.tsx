@@ -1,16 +1,20 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
-import { fetchBoulder, storageUrl, APP_STORE_URL } from '@/lib/supabase'
-import type { BoulderFace, Route } from '@/lib/supabase'
+import { fetchBoulder, storageUrl } from '@/lib/supabase'
+import { gradeColor, gradeValue, uniqueRoutes } from '@/lib/grades'
 import OpenInAppBar from '@/app/components/OpenInAppBar'
+import BoulderTopoViewer from '@/app/components/BoulderTopoViewer'
+import type { ViewerFace, ViewerRoute } from '@/app/components/BoulderTopoViewer'
+import Section from '@/app/components/Section'
+import LinkifiedText from '@/app/components/LinkifiedText'
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params
   const boulder = await fetchBoulder(id)
   if (!boulder) return { title: 'TOBG' }
 
-  const allRoutes = boulder.boulder_faces.flatMap(f => f.route_segments.map(s => s.route))
-  const grades = [...new Set(allRoutes.map(r => r.grade))].join(' · ')
+  const allRoutes = uniqueRoutes(boulder.boulder_faces)
+  const grades = Array.from(new Set(allRoutes.map(r => r.grade))).join(' · ')
   const description = `${boulder.area.crag.name} · ${boulder.area.name || ''} · ${allRoutes.length} 條路線${grades ? ` (${grades})` : ''}`
 
   const coverFace = boulder.boulder_faces.slice().sort((a, b) => a.sort_order - b.sort_order)[0]
@@ -42,149 +46,102 @@ export default async function BoulderPage({ params }: { params: Promise<{ id: st
   const boulder = await fetchBoulder(id)
   if (!boulder) notFound()
 
-  const allRoutes = boulder.boulder_faces.flatMap(f =>
-    f.route_segments.map(seg => seg.route)
-  )
+  const sortedFaces = boulder.boulder_faces.slice().sort((a, b) => a.sort_order - b.sort_order)
+  const routes = uniqueRoutes(sortedFaces)
+  const routeIds = new Set(routes.map(r => r.id))
+
+  const faces: ViewerFace[] = sortedFaces.map(face => ({
+    id: face.id,
+    label: face.label && !face.is_implicit_default ? face.label : null,
+    photoUrl: storageUrl(face.photo_path),
+    aspect: face.aspect_ratio && face.aspect_ratio > 0 ? Number(face.aspect_ratio) : 0.8,
+    segments: (face.route_segments ?? [])
+      .filter(s => s.route && routeIds.has(s.route.id))
+      .map(s => ({ routeId: s.route!.id, points: Array.isArray(s.topo_points) ? s.topo_points : [] })),
+  }))
+
+  const viewerRoutes: ViewerRoute[] = routes
+    .map(r => ({
+      id: r.id,
+      name: r.name,
+      grade: r.grade,
+      color: gradeColor(r.grade),
+      firstAscentBy: r.first_ascent_by && r.first_ascent_by.trim() ? r.first_ascent_by : null,
+      faceIds: faces.filter(f => f.segments.some(s => s.routeId === r.id)).map(f => f.id),
+    }))
+    .sort((a, b) => gradeValue(a.grade) - gradeValue(b.grade) || a.name.localeCompare(b.name, 'zh-Hant'))
+
+  const situationPhotos = (boulder.boulder_situation_photos ?? [])
+    .slice()
+    .sort((a, b) => a.sort_order - b.sort_order)
+
+  const hasFinding = !!boulder.finding_notes?.trim() || situationPhotos.length > 0
 
   return (
     <>
       {/* breadcrumb */}
       <div style={{ padding: '16px 16px 0' }}>
         <a href={`/crag/${boulder.area.crag.id}`} style={{ fontSize: 13, color: 'var(--amber)', fontWeight: 600 }}>
-          ← {boulder.area.crag.name}
+          ← {boulder.area.crag.name}{boulder.area.name ? ` · ${boulder.area.name}` : ''}
         </a>
       </div>
 
-      {/* header */}
+      {/* header：名稱 + 石頭 #N，比照 App */}
       <div style={{ padding: '10px 16px 16px' }}>
-        <h1 style={{ fontSize: 26, fontWeight: 700 }}>{boulder.name}</h1>
-        {boulder.notes && (
-          <p style={{ fontSize: 14, color: 'var(--text-sec)', marginTop: 6, lineHeight: 1.6 }}>
-            {boulder.notes}
-          </p>
-        )}
+        <h1 style={{ fontSize: 28, fontWeight: 700, lineHeight: 1.2 }}>{boulder.name}</h1>
+        <p style={{ fontSize: 12, fontWeight: 600, color: 'rgb(128,128,128)', letterSpacing: 1.4, marginTop: 4 }}>
+          石頭 #{boulder.sequence_number}
+        </p>
       </div>
 
-      {/* Face photos */}
-      {boulder.boulder_faces
-        .slice()
-        .sort((a, b) => a.sort_order - b.sort_order)
-        .map(face => (
-          <FaceSection key={face.id} face={face} />
-        ))}
+      <BoulderTopoViewer
+        faces={faces}
+        routes={viewerRoutes}
+        between={
+          boulder.notes?.trim() ? (
+            <Section title="備註">
+              <LinkifiedText text={boulder.notes} style={{ fontSize: 17, lineHeight: 1.45, color: '#fff' }} />
+            </Section>
+          ) : null
+        }
+      />
 
-      {/* Finding notes */}
-      {boulder.finding_notes && (
-        <div style={{ padding: '0 16px 16px' }}>
-          <h2 style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-ter)', textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 8 }}>
-            找到石頭
-          </h2>
-          <div style={{ background: 'var(--card)', borderRadius: 12, padding: '12px 14px' }}>
-            <p style={{ fontSize: 14, color: 'var(--text-sec)', lineHeight: 1.6 }}>
-              {boulder.finding_notes}
-            </p>
-          </div>
-        </div>
+      {hasFinding && (
+        <Section title="如何找到這顆石頭">
+          {boulder.finding_notes?.trim() && (
+            <LinkifiedText
+              text={boulder.finding_notes}
+              style={{ fontSize: 15, lineHeight: 1.5, color: '#E5E5EA', marginBottom: situationPhotos.length ? 12 : 0 }}
+            />
+          )}
+          {situationPhotos.length > 0 && (
+            <div className="tobg-no-scrollbar" style={{ display: 'flex', gap: 8, overflowX: 'auto', scrollbarWidth: 'none' }}>
+              {situationPhotos.map(p => {
+                const url = storageUrl(p.image_path)
+                if (!url) return null
+                return (
+                  <a key={p.id} href={url} target="_blank" rel="noopener noreferrer" style={{ flexShrink: 0, width: 100 }}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={url}
+                      alt={p.caption || '環境照片'}
+                      loading="lazy"
+                      style={{ width: 100, height: 100, objectFit: 'cover', borderRadius: 4, background: '#2C2C2D' }}
+                    />
+                    {p.caption && (
+                      <p style={{ fontSize: 11, color: 'rgb(128,128,128)', marginTop: 4, lineHeight: 1.3 }}>{p.caption}</p>
+                    )}
+                  </a>
+                )
+              })}
+            </div>
+          )}
+        </Section>
       )}
 
-      <div style={{ height: 100 }} />
+      <div style={{ height: 110 }} />
 
       <OpenInAppBar entity="boulder" id={id} />
     </>
-  )
-}
-
-function FaceSection({ face }: { face: BoulderFace }) {
-  const photoUrl = storageUrl(face.photo_path)
-  const routes = face.route_segments.map(s => s.route)
-  const faceLabel = face.label && !face.is_implicit_default ? face.label : null
-
-  return (
-    <a href={APP_STORE_URL} style={{ display: 'block', margin: '0 0 2px' }}>
-      {/* face photo */}
-      <div style={{ position: 'relative', background: '#111', aspectRatio: '4/3', overflow: 'hidden' }}>
-        {photoUrl && (
-          <img src={photoUrl} alt={faceLabel || '面照片'} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-        )}
-        {faceLabel && (
-          <div style={{
-            position: 'absolute', top: 10, left: 10,
-            background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(8px)',
-            borderRadius: 6, padding: '3px 8px',
-            fontSize: 12, fontWeight: 600, color: 'rgba(255,149,0,0.9)',
-          }}>
-            {faceLabel}
-          </div>
-        )}
-        {/* topo hint */}
-        <div style={{
-          position: 'absolute', bottom: 10, right: 10,
-          background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(8px)',
-          borderRadius: 6, padding: '3px 8px',
-          fontSize: 11, color: 'rgba(255,255,255,0.7)',
-        }}>
-          在 App 中查看 Topo →
-        </div>
-      </div>
-
-      {/* routes under this face */}
-      {routes.length > 0 && (
-        <div style={{ background: 'var(--card)', padding: '10px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {routes.map(r => <RouteRow key={r.id} route={r} />)}
-        </div>
-      )}
-    </a>
-  )
-}
-
-function RouteRow({ route }: { route: Route }) {
-  const color = gradeColor(route.grade)
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-      <span style={{
-        fontSize: 13, fontWeight: 800, color,
-        background: `${color}22`, borderRadius: 5, padding: '2px 7px', flexShrink: 0,
-      }}>
-        {route.grade}
-      </span>
-      <span style={{ fontSize: 15, fontWeight: 500, flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-        {route.name}
-      </span>
-      {route.first_ascent_by && (
-        <span style={{ fontSize: 12, color: 'var(--text-ter)', flexShrink: 0 }}>
-          FA: {route.first_ascent_by}
-        </span>
-      )}
-    </div>
-  )
-}
-
-function gradeColor(grade: string): string {
-  const n = parseInt(grade.replace('V', ''))
-  if (n <= 2) return '#34C759'
-  if (n <= 4) return '#FF9500'
-  if (n <= 6) return '#FF3B30'
-  return '#AF52DE'
-}
-
-function CtaBanner({ boulderName, routeCount }: { boulderName: string; routeCount: number }) {
-  const label = routeCount > 0
-    ? `查看完整 Topo (${routeCount} 條路線)`
-    : `在 App 中查看「${boulderName}」`
-  return (
-    <div style={{
-      position: 'fixed', bottom: 0, left: 0, right: 0,
-      background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(20px)',
-      WebkitBackdropFilter: 'blur(20px)', borderTop: '1px solid var(--sep)',
-      padding: '12px 16px calc(12px + env(safe-area-inset-bottom))',
-    }}>
-      <a href={APP_STORE_URL} style={{
-        display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-        background: 'var(--amber)', borderRadius: 14, height: 52,
-        fontWeight: 700, fontSize: 16, color: '#000', width: '100%',
-      }}>
-        {label}
-      </a>
-    </div>
   )
 }

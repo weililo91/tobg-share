@@ -54,12 +54,27 @@ export type BoulderFace = {
   photo_path: string
   sort_order: number
   is_implicit_default: boolean
+  aspect_ratio: number | null
   route_segments: RouteSegment[]
+}
+
+export type TopoNodeType = 'START' | 'MID' | 'TOP' | 'EXIT'
+
+export type TopoPoint = {
+  id: string
+  xRatio: number
+  yRatio: number
+  order: number
+  nodeType: TopoNodeType
+  size?: number
 }
 
 export type RouteSegment = {
   id: string
-  route: Route
+  segment_order: number
+  topo_points: TopoPoint[] | null
+  /** RLS 會把未公開的路線濾掉，這時 join 回來是 null */
+  route: Route | null
 }
 
 export type Route = {
@@ -67,6 +82,8 @@ export type Route = {
   name: string
   grade: string
   first_ascent_by: string | null
+  is_published?: boolean | null
+  published_at?: string | null
 }
 
 export type SituationPhoto = {
@@ -87,9 +104,9 @@ export async function fetchCrag(id: string): Promise<Crag | null> {
         boulders(
           id, area_id, name, notes, finding_notes, sequence_number,
           boulder_faces(
-            id, boulder_id, label, photo_path, sort_order, is_implicit_default,
+            id, boulder_id, label, photo_path, sort_order, is_implicit_default, aspect_ratio,
             route_segments(
-              id,
+              id, segment_order, topo_points,
               route:routes(id, name, grade, first_ascent_by)
             )
           ),
@@ -115,9 +132,9 @@ export async function fetchArea(id: string): Promise<(Area & { crag: Pick<Crag, 
       boulders(
         id, area_id, name, notes, finding_notes, sequence_number,
         boulder_faces(
-          id, boulder_id, label, photo_path, sort_order, is_implicit_default,
+          id, boulder_id, label, photo_path, sort_order, is_implicit_default, aspect_ratio,
           route_segments(
-            id,
+            id, segment_order, topo_points,
             route:routes(id, name, grade, first_ascent_by)
           )
         ),
@@ -145,10 +162,10 @@ export async function fetchBoulder(id: string): Promise<(Boulder & {
         crag:crags(id, name)
       ),
       boulder_faces(
-        id, boulder_id, label, photo_path, sort_order, is_implicit_default,
+        id, boulder_id, label, photo_path, sort_order, is_implicit_default, aspect_ratio,
         route_segments(
-          id,
-          route:routes(id, name, grade, first_ascent_by)
+          id, segment_order, topo_points,
+          route:routes(id, name, grade, first_ascent_by, is_published, published_at)
         )
       ),
       boulder_situation_photos(id, image_path, caption, sort_order)

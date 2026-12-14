@@ -3,23 +3,16 @@ import { notFound } from 'next/navigation'
 import { fetchCrag, storageUrl, APP_STORE_URL } from '@/lib/supabase'
 import type { Crag, Area, Boulder } from '@/lib/supabase'
 import OpenInAppBar from '@/app/components/OpenInAppBar'
+import { gradeColor, uniqueRoutes } from '@/lib/grades'
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
 function countRoutes(areas: Area[]): number {
   return areas.reduce((acc, area) =>
     acc + area.boulders.reduce((a2, b) =>
-      a2 + b.boulder_faces.reduce((a3, f) =>
-        a3 + f.route_segments.length, 0), 0), 0)
+      a2 + uniqueRoutes(b.boulder_faces).length, 0), 0)
 }
 
-function gradeColor(grade: string): string {
-  const n = parseInt(grade.replace('V', ''))
-  if (n <= 2) return '#34C759'
-  if (n <= 4) return '#FF9500'
-  if (n <= 6) return '#FF3B30'
-  return '#AF52DE'
-}
 
 // ─── OG Metadata (server-side) ───────────────────────────────────────────────
 
@@ -190,9 +183,7 @@ function AreaSection({ area }: { area: Area }) {
 
 function BoulderRow({ boulder, index }: { boulder: Boulder; index: number }) {
   // collect all routes from all faces
-  const allRoutes = boulder.boulder_faces.flatMap(f =>
-    f.route_segments.map(seg => seg.route)
-  )
+  const allRoutes = uniqueRoutes(boulder.boulder_faces)
 
   // cover image: first face photo
   const coverFace = boulder.boulder_faces

@@ -3,14 +3,14 @@ import { notFound } from 'next/navigation'
 import { fetchArea, storageUrl, APP_STORE_URL } from '@/lib/supabase'
 import type { Boulder, BoulderFace } from '@/lib/supabase'
 import OpenInAppBar from '@/app/components/OpenInAppBar'
+import { gradeColor, uniqueRoutes } from '@/lib/grades'
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params
   const area = await fetchArea(id)
   if (!area) return { title: 'TOBG' }
 
-  const totalRoutes = area.boulders.reduce((a, b) =>
-    a + b.boulder_faces.reduce((a2, f) => a2 + f.route_segments.length, 0), 0)
+  const totalRoutes = area.boulders.reduce((a, b) => a + uniqueRoutes(b.boulder_faces).length, 0)
 
   const description = `${area.crag.name} · ${area.boulders.length} 顆石頭 · ${totalRoutes} 條路線`
 
@@ -72,7 +72,7 @@ export default async function AreaPage({ params }: { params: Promise<{ id: strin
 }
 
 function BoulderCard({ boulder }: { boulder: Boulder }) {
-  const allRoutes = boulder.boulder_faces.flatMap(f => f.route_segments.map(s => s.route))
+  const allRoutes = uniqueRoutes(boulder.boulder_faces)
   const coverFace = boulder.boulder_faces.slice().sort((a, b) => a.sort_order - b.sort_order)[0]
   const coverImg = storageUrl(coverFace?.photo_path)
 
@@ -109,13 +109,6 @@ function BoulderCard({ boulder }: { boulder: Boulder }) {
   )
 }
 
-function gradeColor(grade: string): string {
-  const n = parseInt(grade.replace('V', ''))
-  if (n <= 2) return '#34C759'
-  if (n <= 4) return '#FF9500'
-  if (n <= 6) return '#FF3B30'
-  return '#AF52DE'
-}
 
 function CtaBanner({ label }: { label?: string }) {
   return (
